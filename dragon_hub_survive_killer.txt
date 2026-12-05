@@ -559,13 +559,72 @@ local function LoadMainUI()
         end,
     })
 
+    --------------------------------------------------
+    -- ต่อต้านกับดัก
+    --  1) กับดักของฆาตกรเป็นโมเดลที่มีแท็ก "<ชื่อเรา>WorldNotification" และ Attribute Type = "Trap"
+    --     จึงลบ (Destroy) ฝั่งเราทิ้งทุกอัน รวมถึงอันที่เพิ่งวาง
+    --  2) ถ้าเผลอติดกับดักแล้ว (Attribute "IsTrapped" ของเรา) ส่ง BreakFree ให้เซิร์ฟเวอร์ทันที
+    --     ซึ่งเป็นสิ่งเดียวกับที่เกมส่งตอนกดหลุดครบ 100%
+    --  หมายเหตุ: กับดักถูกสร้างจากเซิร์ฟเวอร์ การลบฝั่งเราคือลบเฉพาะที่เห็นในเครื่องเรา
+    --  ถ้าเซิร์ฟเวอร์ยังตรวจว่าเหยียบอยู่ ข้อ 2 จะช่วยให้หลุดทันที
+    --------------------------------------------------
+    local antiTrapRunning = false
+    local antiTrapConn
+
+    local function removeTraps()
+        local tag = Players.LocalPlayer.Name .. "WorldNotification"
+        for _, obj in ipairs(CollectionService:GetTagged(tag)) do
+            if obj:GetAttribute("Type") == "Trap" then
+                pcall(function() obj:Destroy() end)
+            end
+        end
+    end
+
+    local function breakFree()
+        local remote = game:GetService("ReplicatedStorage"):FindFirstChild("BreakFree")
+        if remote and remote:IsA("RemoteEvent") then
+            remote:FireServer()
+        end
+    end
+
+    local function StartAntiTrap()
+        if antiTrapRunning then return end
+        antiTrapRunning = true
+        local lp = Players.LocalPlayer
+
+        -- หลุดจากกับดักทันทีที่ติด
+        antiTrapConn = lp:GetAttributeChangedSignal("IsTrapped"):Connect(function()
+            if Settings.AntiTrap and lp:GetAttribute("IsTrapped") then
+                breakFree()
+            end
+        end)
+
+        task.spawn(function()
+            while Settings.AntiTrap do
+                removeTraps()
+                -- ถ้ายังติดอยู่ ลองส่งซ้ำเป็นระยะ
+                if lp:GetAttribute("IsTrapped") then
+                    breakFree()
+                end
+                task.wait(0.4)
+            end
+            if antiTrapConn then
+                antiTrapConn:Disconnect()
+                antiTrapConn = nil
+            end
+            antiTrapRunning = false
+        end)
+    end
+
     MainTab:Toggle({
         Title = "ต่อต้านกับดัก",
-        Desc = "ลบกับดักออกจากเกม",
+        Desc = "ลบกับดักออกจากเกม และหลุดจากกับดักอัตโนมัติ",
         Default = false,
         Callback = function(state)
             Settings.AntiTrap = state
-            -- TODO: ใส่โค้ดลบกับดัก (ขึ้นกับเกม)
+            if state then
+                StartAntiTrap()
+            end
         end,
     })
 
